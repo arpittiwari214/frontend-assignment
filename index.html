@@ -37,6 +37,56 @@
 
     <section class="summary" id="summary" aria-label="Today at a glance"></section>
 
+    <form class="toolbar" id="filters" role="search" aria-label="Filter jobs">
+      <label class="field field-search">
+        <span class="field-label">Search</span>
+        <input type="search" name="q" placeholder="Title, brand or ID" autocomplete="off">
+      </label>
+      <label class="field">
+        <span class="field-label">Client</span>
+        <select name="client"><option value="">All clients</option></select>
+      </label>
+      <label class="field">
+        <span class="field-label">Owner</span>
+        <select name="owner"><option value="">Everyone</option></select>
+      </label>
+      <label class="field">
+        <span class="field-label">Type</span>
+        <select name="type"><option value="">All types</option></select>
+      </label>
+      <label class="field">
+        <span class="field-label">Priority</span>
+        <select name="priority">
+          <option value="">Any</option>
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="normal">Normal</option>
+          <option value="low">Low</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Status</span>
+        <select name="status">
+          <option value="">Any</option>
+          <option value="todo">To do</option>
+          <option value="in_progress">In progress</option>
+          <option value="client_review">Client review</option>
+          <option value="blocked">Blocked</option>
+          <option value="done">Done</option>
+        </select>
+      </label>
+      <fieldset class="field segmented" aria-label="Group by">
+        <span class="field-label">Group by</span>
+        <div class="segments">
+          <label><input type="radio" name="group" value="urgency" checked><span>Urgency</span></label>
+          <label><input type="radio" name="group" value="client"><span>Client</span></label>
+          <label><input type="radio" name="group" value="owner"><span>Owner</span></label>
+        </div>
+      </fieldset>
+    </form>
+
+    <p class="result-line" id="result-line" aria-live="polite"></p>
+
     <div id="sections"></div>
   </main>
 

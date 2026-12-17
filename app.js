@@ -24,6 +24,9 @@ const BUCKETS = [
   { key: "later", label: "Later", hint: "More than a week away." },
   { key: "done", label: "Done", hint: "Finished. Kept for reference.", collapsed: true },
 ];
+const BUCKET_RANK = Object.fromEntries(BUCKETS.map((b, i) => [b.key, i]));
+
+const FILTER_KEYS = ["q", "client", "owner", "type", "priority", "status"];
 
 /* ---------- helpers ---------- */
 
@@ -59,13 +62,60 @@ function bucketOf(item) {
 
 const byUrgency = (a, b) =>
   a.daysLeft - b.daysLeft || PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || a.id.localeCompare(b.id);
+const byBucketThenUrgency = (a, b) => BUCKET_RANK[a.bucket] - BUCKET_RANK[b.bucket] || byUrgency(a, b);
+
+/* ---------- state ---------- */
+
+const app = {
+  today: "",
+  items: [],
+  people: {},
+  clients: [],
+  filters: { q: "", client: "", owner: "", type: "", priority: "", status: "" },
+  group: "urgency",
+};
+
+function readUrl() {
+  const params = new URLSearchParams(location.search);
+  for (const key of FILTER_KEYS) app.filters[key] = params.get(key) ?? "";
+  const group = params.get("group");
+  app.group = ["client", "owner"].includes(group) ? group : "urgency";
+}
+
+function writeUrl() {
+  const params = new URLSearchParams(location.search);
+  for (const key of FILTER_KEYS) {
+    if (app.filters[key]) params.set(key, app.filters[key]);
+    else params.delete(key);
+  }
+  if (app.group !== "urgency") params.set("group", app.group);
+  else params.delete("group");
+  const qs = params.toString();
+  history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+}
+
+function applyFilters(items) {
+  const { q, client, owner, type, priority, status } = app.filters;
+  const needle = q.trim().toLowerCase();
+  return items.filter(
+    (i) =>
+      (!client || i.client === client) &&
+      (!owner || i.owners.includes(owner)) &&
+      (!type || i.type === type) &&
+      (!priority || i.priority === priority) &&
+      (!status || i.status === status) &&
+      (!needle || i.searchText.includes(needle))
+  );
+}
+
+const activeFilterCount = () => FILTER_KEYS.filter((k) => app.filters[k]).length;
 
 /* ---------- rendering ---------- */
 
-function renderOwners(item, people) {
+function renderOwners(item) {
   return item.owners
     .map((initials) => {
-      const p = people[initials];
+      const p = app.people[initials];
       const label = p ? `${p.name}, ${p.role}` : initials;
       return `<span class="avatar" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${escapeHtml(initials)}</span>`;
     })
@@ -79,7 +129,7 @@ function renderPriority(priority) {
   return `<span class="priority ${priority}">${priority === "urgent" ? "Urgent" : priority === "high" ? "High" : "Low"}</span>`;
 }
 
-function renderRow(item, people) {
+function renderRow(item) {
   return `
     <li class="row is-${item.bucket} status-${item.status}">
       <div class="row-main">
@@ -93,7 +143,7 @@ function renderRow(item, people) {
       </div>
       <div class="row-status"><span class="status ${item.status}">${STATUS_LABELS[item.status]}</span></div>
       <div class="row-priority">${renderPriority(item.priority)}</div>
-      <div class="row-owners">${renderOwners(item, people)}</div>
+      <div class="row-owners">${renderOwners(item)}</div>
       <div class="row-due">
         <span class="due-rel">${relativeDue(item)}</span>
         <span class="due-abs">${formatDate(item.due)}</span>
@@ -101,90 +151,224 @@ function renderRow(item, people) {
     </li>`;
 }
 
-function renderSummary(groups, people) {
-  const late = groups.late;
-  const blocked = groups.allBlocked;
-  const today = groups.today;
+function firstNames(list) {
+  return [...new Set(list.flatMap((i) => i.owners))].map((i) => app.people[i]?.name.split(" ")[0] ?? i).join(", ");
+}
+
+function renderSummary(items) {
+  const late = items.filter((i) => i.bucket === "late").sort(byUrgency);
+  const blocked = items.filter((i) => i.status === "blocked");
+  const today = items.filter((i) => i.bucket === "today");
   const worst = late[0];
-  const initials = (list) => [...new Set(list.flatMap((i) => i.owners))];
-  const names = (list) =>
-    initials(list)
-      .map((i) => people[i]?.name.split(" ")[0] ?? i)
-      .join(", ");
+  const alsoLate = blocked.filter((i) => i.bucket === "late").length;
 
   const tile = (key, label, count, detail, empty) => `
-    <a class="tile tile-${key}${count ? "" : " is-zero"}" href="#bucket-${key}">
+    <a class="tile tile-${key}${count ? "" : " is-zero"}" href="#bucket-${key}" data-jump="${key}">
       <span class="tile-label">${label}</span>
       <span class="tile-count">${count}</span>
       <span class="tile-detail">${count ? detail : empty}</span>
     </a>`;
-
-  const alsoLate = blocked.filter((i) => i.bucket === "late").length;
 
   return `
     ${tile("late", "Late", late.length,
       worst ? `Worst: ${escapeHtml(worst.id)}, ${plural(-worst.daysLeft, "day")} over` : "",
       "Nothing overdue")}
     ${tile("blocked", "Blocked", blocked.length,
-      `Owners: ${escapeHtml(names(blocked))}${alsoLate ? ` · ${alsoLate} also late` : ""}`,
+      `Owners: ${escapeHtml(firstNames(blocked))}${alsoLate ? ` · ${alsoLate} also late` : ""}`,
       "Nothing stuck")}
     ${tile("today", "Due today", today.length,
-      `On it: ${escapeHtml(names(today))}`,
+      `On it: ${escapeHtml(firstNames(today))}`,
       "Nothing due today")}`;
 }
 
-function renderSection(bucket, rows, people) {
+function renderSection({ id, cls, label, hint, rows, collapsed, note }) {
   if (!rows.length) return "";
-  const body = `<ul class="rows">${rows.map((r) => renderRow(r, people)).join("")}</ul>`;
+  const body = `<ul class="rows">${rows.map(renderRow).join("")}</ul>`;
   const head = `
     <span class="bucket-icon" aria-hidden="true"></span>
-    <span class="bucket-label">${bucket.label}</span>
+    <span class="bucket-label">${escapeHtml(label)}</span>
     <span class="bucket-count">${rows.length}</span>
-    <span class="bucket-hint">${bucket.hint}</span>`;
+    ${note ? `<span class="bucket-note">${note}</span>` : ""}
+    <span class="bucket-hint">${hint}</span>`;
 
-  if (bucket.collapsed) {
+  if (collapsed) {
     return `
-      <details class="bucket bucket-${bucket.key}" id="bucket-${bucket.key}">
+      <details class="bucket ${cls}" id="${id}">
         <summary class="bucket-head">${head}</summary>
         ${body}
       </details>`;
   }
   return `
-    <section class="bucket bucket-${bucket.key}" id="bucket-${bucket.key}">
+    <section class="bucket ${cls}" id="${id}">
       <h2 class="bucket-head">${head}</h2>
       ${body}
     </section>`;
 }
 
-/* ---------- main ---------- */
+function countsLine(rows) {
+  const n = (k) => rows.filter((r) => r.bucket === k).length;
+  const parts = [];
+  if (n("late")) parts.push(`<b class="c-late">${n("late")} late</b>`);
+  if (rows.some((r) => r.status === "blocked")) parts.push(`<b class="c-blocked">${rows.filter((r) => r.status === "blocked").length} blocked</b>`);
+  if (n("today")) parts.push(`<b class="c-today">${n("today")} due today</b>`);
+  return parts.join(" · ");
+}
+
+function renderByUrgency(items) {
+  return BUCKETS.map((b) => {
+    const rows = items.filter((i) => i.bucket === b.key).sort(byUrgency);
+    let note = "";
+    if (b.key === "blocked") {
+      const lateBlocked = items.filter((i) => i.status === "blocked" && i.bucket === "late").length;
+      if (lateBlocked) note = `+ ${lateBlocked} blocked and late, listed under Late`;
+    }
+    return renderSection({ id: `bucket-${b.key}`, cls: `bucket-${b.key}`, label: b.label, hint: b.hint, rows, collapsed: b.collapsed, note });
+  }).join("");
+}
+
+function severity(rows) {
+  const n = (f) => rows.filter(f).length;
+  return n((r) => r.bucket === "late") * 10000 + n((r) => r.status === "blocked") * 100 + n((r) => r.bucket === "today");
+}
+
+function renderByGroup(items, keyOf, labelOf, order) {
+  const open = items.filter((i) => i.status !== "done");
+  const done = items.filter((i) => i.status === "done");
+  const groups = new Map(order.map((k) => [k, []]));
+  for (const item of open) for (const k of keyOf(item)) groups.get(k)?.push(item);
+
+  const html = [...groups]
+    .filter(([, rows]) => rows.length)
+    // groups with the most late, then blocked, then due-today work float to the top
+    .sort(([, a], [, b]) => severity(b) - severity(a))
+    .map(([k, rows]) =>
+      renderSection({
+        id: `group-${k}`,
+        cls: "bucket-group",
+        label: labelOf(k),
+        hint: countsLine(rows),
+        rows: rows.sort(byBucketThenUrgency),
+      })
+    )
+    .join("");
+
+  const doneSection = renderSection({
+    id: "bucket-done", cls: "bucket-done", label: "Done", hint: "Finished. Kept for reference.",
+    rows: done.sort(byUrgency), collapsed: true,
+  });
+  return html + doneSection;
+}
+
+function render() {
+  const items = applyFilters(app.items);
+  const total = app.items.length;
+  const filtered = activeFilterCount();
+
+  document.getElementById("result-line").innerHTML = filtered
+    ? `Showing <b>${items.length}</b> of ${total} jobs · <button type="button" class="link" data-clear>Clear filters</button>`
+    : "";
+
+  document.getElementById("summary").innerHTML = renderSummary(items);
+
+  const sections = document.getElementById("sections");
+  if (!items.length) {
+    sections.innerHTML = `
+      <div class="empty">
+        <p class="empty-title">No jobs match these filters.</p>
+        <p class="empty-body">Try a different client or owner, or <button type="button" class="link" data-clear>clear all filters</button>.</p>
+      </div>`;
+    return;
+  }
+
+  if (app.group === "client") {
+    sections.innerHTML = renderByGroup(items, (i) => [i.client], (k) => k, app.clients);
+  } else if (app.group === "owner") {
+    sections.innerHTML =
+      `<p class="group-note">Jobs with two owners appear under both.</p>` +
+      renderByGroup(items, (i) => i.owners, (k) => (app.people[k] ? `${app.people[k].name} · ${app.people[k].role}` : k), Object.keys(app.people));
+  } else {
+    sections.innerHTML = renderByUrgency(items);
+  }
+}
+
+/* ---------- wiring ---------- */
+
+function fillSelect(form, name, options) {
+  const select = form.elements[name];
+  select.insertAdjacentHTML("beforeend", options.map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join(""));
+}
+
+function syncForm(form) {
+  for (const key of FILTER_KEYS) form.elements[key].value = app.filters[key];
+  form.elements.group.value = app.group;
+  document.querySelectorAll("#client-links .nav-link").forEach((a) =>
+    a.classList.toggle("is-active", a.dataset.client === app.filters.client));
+}
+
+function wire(form) {
+  form.addEventListener("input", () => {
+    for (const key of FILTER_KEYS) app.filters[key] = form.elements[key].value;
+    app.group = form.elements.group.value;
+    writeUrl();
+    syncForm(form);
+    render();
+  });
+  form.addEventListener("submit", (e) => e.preventDefault());
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-clear]")) {
+      for (const key of FILTER_KEYS) app.filters[key] = "";
+      writeUrl(); syncForm(form); render();
+    }
+    const clientLink = e.target.closest("[data-client]");
+    if (clientLink) {
+      e.preventDefault();
+      app.filters.client = app.filters.client === clientLink.dataset.client ? "" : clientLink.dataset.client;
+      writeUrl(); syncForm(form); render();
+    }
+    const jump = e.target.closest("[data-jump]");
+    if (jump && app.group !== "urgency") {
+      // tiles always point at urgency sections, so switch back to that view first
+      app.group = "urgency";
+      writeUrl(); syncForm(form); render();
+    }
+  });
+}
 
 async function main() {
   const [work, directory] = await Promise.all([
     fetch("data/work-items.json").then((r) => r.json()),
     fetch("data/people-and-clients.json").then((r) => r.json()),
   ]);
-  const { today, items } = work;
-  const people = Object.fromEntries(directory.people.map((p) => [p.initials, p]));
+  app.today = work.today;
+  app.people = Object.fromEntries(directory.people.map((p) => [p.initials, p]));
+  app.clients = directory.clients.map((c) => c.name);
 
-  const enriched = items.map((it) => {
-    const item = { ...it, daysLeft: daysBetween(today, it.due) };
+  app.items = work.items.map((it) => {
+    const item = { ...it, daysLeft: daysBetween(work.today, it.due) };
     item.bucket = bucketOf(item);
+    item.searchText = [it.id, it.title, it.client, it.brand, it.type, ...it.owners.map((o) => app.people[o]?.name ?? o)]
+      .join(" ")
+      .toLowerCase();
     return item;
   });
 
-  const groups = Object.fromEntries(BUCKETS.map((b) => [b.key, enriched.filter((i) => i.bucket === b.key).sort(byUrgency)]));
-  groups.allBlocked = enriched.filter((i) => i.status === "blocked").sort(byUrgency);
-
-  const clients = directory.clients.map((c) => c.name);
-  const open = enriched.filter((i) => i.status !== "done").length;
+  const open = app.items.filter((i) => i.status !== "done").length;
   document.getElementById("subtitle").textContent =
-    `${formatDate(today)} · ${open} open jobs across ${clients.length} clients`;
-  document.getElementById("client-links").innerHTML = clients
-    .map((c) => `<a class="nav-link" href="#">${escapeHtml(c)}</a>`)
+    `${formatDate(app.today)} · ${open} open jobs across ${app.clients.length} clients`;
+  document.getElementById("client-links").innerHTML = app.clients
+    .map((c) => `<a class="nav-link" href="?client=${encodeURIComponent(c)}" data-client="${escapeHtml(c)}">${escapeHtml(c)}</a>`)
     .join("");
 
-  document.getElementById("summary").innerHTML = renderSummary(groups, people);
-  document.getElementById("sections").innerHTML = BUCKETS.map((b) => renderSection(b, groups[b.key], people)).join("");
+  const form = document.getElementById("filters");
+  fillSelect(form, "client", app.clients.map((c) => [c, c]));
+  fillSelect(form, "owner", directory.people.map((p) => [p.initials, `${p.name} (${p.initials})`]));
+  fillSelect(form, "type", [...new Set(app.items.map((i) => i.type))].sort().map((t) => [t, t]));
+
+  readUrl();
+  syncForm(form);
+  wire(form);
+  render();
 }
 
 main();
