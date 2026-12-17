@@ -278,6 +278,9 @@ details.bucket[open] > summary .bucket-label::after { content: " ▾"; }
 .row-meta .client { color: var(--ink-soft); }
 .row-meta .id { font: 11px var(--mono); color: var(--faint); align-self: center; }
 
+.row-meta .twin { color: var(--today); font-style: italic; }
+.row-meta .twin::before { content: "⧉"; width: auto; margin: 0 4px 0 10px; color: var(--today); }
+
 .is-done .row-title { color: var(--muted); text-decoration: line-through; font-weight: 400; }
 
 /* Status: shape + colour + text, so it never depends on colour alone */

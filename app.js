@@ -92,10 +92,34 @@ function makeOverloaded(items) {
     for (const it of items) {
       const n = Number(it.id.split("-")[1]) + copy * 50;
       const due = new Date(Date.parse(it.due) + shift * DAY_MS).toISOString().slice(0, 10);
-      out.push({ ...it, id: `WRD-${n}`, due, owners: [...it.owners] });
+      const title = copy ? `${it.title} · batch ${copy + 1}` : it.title;
+      out.push({ ...it, id: `WRD-${n}`, title, due, owners: [...it.owners] });
     }
   });
   return out;
+}
+
+// Several open jobs share a title with another open job for the same client.
+// Most are repeat work weeks apart, but when the due dates are within 2 days
+// it's likely the same job logged twice (e.g. WRD-123 / WRD-124, different
+// owners, both late). Only those get flagged, so the flag stays rare.
+const TWIN_WINDOW_DAYS = 2;
+function markTwins(items) {
+  const byKey = new Map();
+  for (const i of items) {
+    i.twins = [];
+    if (i.status === "done") continue;
+    const key = `${i.client}|${i.title.toLowerCase()}`;
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(i);
+  }
+  for (const group of byKey.values()) {
+    for (const a of group) {
+      a.twins = group
+        .filter((b) => b !== a && Math.abs(a.daysLeft - b.daysLeft) <= TWIN_WINDOW_DAYS)
+        .map((b) => b.id);
+    }
+  }
 }
 
 function pickDataState(items) {
@@ -170,6 +194,7 @@ function renderRow(item) {
           <span>${escapeHtml(item.brand)}</span>
           <span>${escapeHtml(item.type)}</span>
           <span class="id">${escapeHtml(item.id)}</span>
+          ${item.twins.length ? `<span class="twin" title="Same title, client and roughly the same due date as ${escapeHtml(item.twins.join(", "))}. Check it isn't logged twice.">Possible duplicate of ${escapeHtml(item.twins.join(", "))}</span>` : ""}
         </p>
       </div>
       <div class="row-status"><span class="status ${item.status}">${STATUS_LABELS[item.status]}</span></div>
@@ -463,6 +488,8 @@ async function main() {
   document.querySelectorAll("#data-switch [data-state]").forEach((a) => {
     if (a.dataset.state === app.dataState) a.setAttribute("aria-current", "true");
   });
+
+  markTwins(app.items);
 
   const open = app.items.filter((i) => i.status !== "done").length;
   document.getElementById("subtitle").textContent =
