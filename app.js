@@ -300,6 +300,8 @@ function fillSelect(form, name, options) {
 
 function syncForm(form) {
   for (const key of FILTER_KEYS) form.elements[key].value = app.filters[key];
+  const extra = FILTER_KEYS.filter((k) => k !== "q" && app.filters[k]).length;
+  document.getElementById("filters-toggle").textContent = extra ? `Filters · ${extra}` : "Filters";
   form.elements.group.value = app.group;
   document.querySelectorAll("#client-links .nav-link").forEach((a) =>
     a.classList.toggle("is-active", a.dataset.client === app.filters.client));
@@ -314,6 +316,18 @@ function wire(form) {
     render();
   });
   form.addEventListener("submit", (e) => e.preventDefault());
+
+  // Phone: extra filters and the nav fold away behind buttons.
+  const disclose = (buttonId, target) => {
+    const button = document.getElementById(buttonId);
+    button.addEventListener("click", () => {
+      const open = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(open));
+      target.classList.toggle("is-open", open);
+    });
+  };
+  disclose("filters-toggle", form);
+  disclose("menu-toggle", document.querySelector(".sidebar"));
 
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-clear]")) {
