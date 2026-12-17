@@ -335,7 +335,30 @@ function wire(form) {
   });
 }
 
+/* ---------- theme ---------- */
+
+function setupTheme() {
+  const button = document.getElementById("theme-toggle");
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  const current = () => document.documentElement.dataset.theme || (media.matches ? "dark" : "light");
+  const paint = () => {
+    const dark = current() === "dark";
+    button.classList.toggle("is-dark", dark);
+    button.querySelector(".theme-text").textContent = dark ? "Light" : "Dark";
+    button.setAttribute("aria-label", `Switch to ${dark ? "light" : "dark"} theme`);
+  };
+  button.addEventListener("click", () => {
+    const next = current() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("theme", next); } catch (e) { /* storage blocked: theme just won't persist */ }
+    paint();
+  });
+  media.addEventListener("change", paint);
+  paint();
+}
+
 async function main() {
+  setupTheme();
   const [work, directory] = await Promise.all([
     fetch("data/work-items.json").then((r) => r.json()),
     fetch("data/people-and-clients.json").then((r) => r.json()),

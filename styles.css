@@ -16,6 +16,7 @@
   --today: #a8641f;
   --today-soft: #f3e6d2;
   --done: #5f7a4c;
+  --on-late: #fff;
 
   --serif: "Newsreader", Georgia, "Times New Roman", serif;
   --sans: "Inter", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
@@ -30,6 +31,48 @@
   --s6: 32px;
   --s7: 44px;
   --radius: 6px;
+}
+
+/* Dark: follow the system unless the user picked a theme */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --page: #1a1916;
+  --surface: #22211d;
+  --sidebar: #1f1e1a;
+  --rule: #36332c;
+  --ink: #ece8dc;
+  --ink-soft: #bdb8aa;
+  --muted: #918c7f;
+  --faint: #67635a;
+  --accent: #dc9d58;
+  --late: #f07a6e;
+  --late-soft: #3b211e;
+  --blocked: #c9a0de;
+  --blocked-soft: #2d2333;
+  --today: #e2a862;
+  --today-soft: #33291c;
+  --done: #95b27f;
+  --on-late: #1a1916;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #1a1916;
+  --surface: #22211d;
+  --sidebar: #1f1e1a;
+  --rule: #36332c;
+  --ink: #ece8dc;
+  --ink-soft: #bdb8aa;
+  --muted: #918c7f;
+  --faint: #67635a;
+  --accent: #dc9d58;
+  --late: #f07a6e;
+  --late-soft: #3b211e;
+  --blocked: #c9a0de;
+  --blocked-soft: #2d2333;
+  --today: #e2a862;
+  --today-soft: #33291c;
+  --done: #95b27f;
+  --on-late: #1a1916;
 }
 
 * { box-sizing: border-box; }
@@ -109,9 +152,35 @@ h1 {
   color: var(--ink-soft);
 }
 .page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--s4);
   border-bottom: 3px double var(--rule);
   margin-bottom: var(--s5);
 }
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: 13px var(--sans);
+  cursor: pointer;
+  flex: none;
+}
+.theme-toggle:hover { color: var(--ink); border-color: var(--muted); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-icon {
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  box-shadow: inset -4px -2px 0 0 currentColor; /* crescent moon */
+}
+.is-dark .theme-icon { box-shadow: none; background: currentColor; } /* sun */
 
 /* ---------- Summary: the 3 questions ---------- */
 .summary {
@@ -245,7 +314,7 @@ details.bucket[open] > summary .bucket-label::after { content: " ▾"; }
   font-size: 11px;
   font-weight: 500;
 }
-.priority.urgent { background: var(--late); color: #fff; }
+.priority.urgent { background: var(--late); color: var(--on-late); }
 .priority.high { border: 1px solid var(--ink-soft); color: var(--ink); }
 .priority.low { color: var(--faint); font-style: italic; font-weight: 400; padding-left: 0; }
 
@@ -355,3 +424,6 @@ details.bucket[open] > summary .bucket-label::after { content: " ▾"; }
 }
 .empty-title { margin: 0 0 var(--s2); font: 400 22px/1.2 var(--serif); }
 .empty-body { margin: 0; color: var(--ink-soft); }
+
+html { transition: background-color .2s; }
+.row.is-late { background: color-mix(in srgb, var(--late-soft) 55%, transparent); }
