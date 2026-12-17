@@ -108,6 +108,15 @@
     <p class="result-line" id="result-line" aria-live="polite"></p>
 
     <div id="sections"></div>
+
+    <footer class="demo-switch" aria-label="Preview data states">
+      <span class="field-label">Preview data</span>
+      <nav class="segments segments-small" id="data-switch">
+        <a href="?" data-state="normal">Normal · 50</a>
+        <a href="?data=empty" data-state="empty">Empty</a>
+        <a href="?data=overloaded" data-state="overloaded">Overloaded · 250</a>
+      </nav>
+    </footer>
   </main>
 
   <script type="module" src="app.js"></script>

@@ -28,6 +28,10 @@ const BUCKET_RANK = Object.fromEntries(BUCKETS.map((b, i) => [b.key, i]));
 
 const FILTER_KEYS = ["q", "client", "owner", "type", "priority", "status"];
 
+// How many rows a section shows before "Show all". Keeps the overloaded
+// state scannable: the worst rows are always the visible ones.
+const ROW_LIMIT = { urgency: 8, group: 5 };
+
 /* ---------- helpers ---------- */
 
 const escapeHtml = (text) =>
@@ -73,7 +77,34 @@ const app = {
   clients: [],
   filters: { q: "", client: "", owner: "", type: "", priority: "", status: "" },
   group: "urgency",
+  dataState: "normal",
+  expanded: new Set(), // section ids the user opened fully
 };
+
+/* ---------- data states ---------- */
+
+// 5x the data: four extra copies of every job with new IDs and due dates
+// nudged by a few days, so the copies spread across the buckets.
+function makeOverloaded(items) {
+  const shifts = [0, 2, -1, 5, 9];
+  const out = [];
+  shifts.forEach((shift, copy) => {
+    for (const it of items) {
+      const n = Number(it.id.split("-")[1]) + copy * 50;
+      const due = new Date(Date.parse(it.due) + shift * DAY_MS).toISOString().slice(0, 10);
+      out.push({ ...it, id: `WRD-${n}`, due, owners: [...it.owners] });
+    }
+  });
+  return out;
+}
+
+function pickDataState(items) {
+  const state = new URLSearchParams(location.search).get("data");
+  app.dataState = ["empty", "overloaded"].includes(state) ? state : "normal";
+  if (app.dataState === "empty") return [];
+  if (app.dataState === "overloaded") return makeOverloaded(items);
+  return items;
+}
 
 function readUrl() {
   const params = new URLSearchParams(location.search);
@@ -155,6 +186,15 @@ function firstNames(list) {
   return [...new Set(list.flatMap((i) => i.owners))].map((i) => app.people[i]?.name.split(" ")[0] ?? i).join(", ");
 }
 
+// When there's a lot of late work, say where most of it is.
+function hotspot(late) {
+  if (late.length <= 10) return "";
+  const counts = {};
+  for (const i of late) counts[i.client] = (counts[i.client] || 0) + 1;
+  const [client, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  return ` · most at ${escapeHtml(client)} (${n})`;
+}
+
 function renderSummary(items) {
   const late = items.filter((i) => i.bucket === "late").sort(byUrgency);
   const blocked = items.filter((i) => i.status === "blocked");
@@ -171,7 +211,7 @@ function renderSummary(items) {
 
   return `
     ${tile("late", "Late", late.length,
-      worst ? `Worst: ${escapeHtml(worst.id)}, ${plural(-worst.daysLeft, "day")} over` : "",
+      worst ? `Worst: ${escapeHtml(worst.id)}, ${plural(-worst.daysLeft, "day")} over${hotspot(late)}` : "",
       "Nothing overdue")}
     ${tile("blocked", "Blocked", blocked.length,
       `Owners: ${escapeHtml(firstNames(blocked))}${alsoLate ? ` · ${alsoLate} also late` : ""}`,
@@ -181,9 +221,15 @@ function renderSummary(items) {
       "Nothing due today")}`;
 }
 
-function renderSection({ id, cls, label, hint, rows, collapsed, note }) {
+function renderSection({ id, cls, label, hint, rows, collapsed, note, limit = Infinity }) {
   if (!rows.length) return "";
-  const body = `<ul class="rows">${rows.map(renderRow).join("")}</ul>`;
+  const open = app.expanded.has(id) || rows.length <= limit + 2; // don't hide just 1-2 rows
+  const shown = open ? rows : rows.slice(0, limit);
+  const more = rows.length - shown.length;
+  const body = `
+    <ul class="rows">${shown.map(renderRow).join("")}</ul>
+    ${more ? `<button type="button" class="show-more" data-expand="${id}">Show all ${rows.length} <span>(${more} more)</span></button>` : ""}
+    ${app.expanded.has(id) && rows.length > limit + 2 ? `<button type="button" class="show-more" data-collapse="${id}">Show fewer</button>` : ""}`;
   const head = `
     <span class="bucket-icon" aria-hidden="true"></span>
     <span class="bucket-label">${escapeHtml(label)}</span>
@@ -222,7 +268,10 @@ function renderByUrgency(items) {
       const lateBlocked = items.filter((i) => i.status === "blocked" && i.bucket === "late").length;
       if (lateBlocked) note = `+ ${lateBlocked} blocked and late, listed under Late`;
     }
-    return renderSection({ id: `bucket-${b.key}`, cls: `bucket-${b.key}`, label: b.label, hint: b.hint, rows, collapsed: b.collapsed, note });
+    return renderSection({
+      id: `bucket-${b.key}`, cls: `bucket-${b.key}`, label: b.label, hint: b.hint,
+      rows, collapsed: b.collapsed, note, limit: ROW_LIMIT.urgency,
+    });
   }).join("");
 }
 
@@ -248,18 +297,31 @@ function renderByGroup(items, keyOf, labelOf, order) {
         label: labelOf(k),
         hint: countsLine(rows),
         rows: rows.sort(byBucketThenUrgency),
+        limit: ROW_LIMIT.group,
       })
     )
     .join("");
 
   const doneSection = renderSection({
     id: "bucket-done", cls: "bucket-done", label: "Done", hint: "Finished. Kept for reference.",
-    rows: done.sort(byUrgency), collapsed: true,
+    rows: done.sort(byUrgency), collapsed: true, limit: ROW_LIMIT.urgency,
   });
   return html + doneSection;
 }
 
 function render() {
+  document.body.classList.toggle("has-no-data", app.items.length === 0);
+  if (app.items.length === 0) {
+    document.getElementById("result-line").innerHTML = "";
+    document.getElementById("summary").innerHTML = "";
+    document.getElementById("sections").innerHTML = `
+      <div class="empty empty-nodata">
+        <span class="empty-mark" aria-hidden="true"></span>
+        <p class="empty-title">No work in the tracker yet.</p>
+        <p class="empty-body">When jobs are added, anything late, blocked or due today will show up here first.</p>
+      </div>`;
+    return;
+  }
   const items = applyFilters(app.items);
   const total = app.items.length;
   const filtered = activeFilterCount();
@@ -340,6 +402,14 @@ function wire(form) {
       app.filters.client = app.filters.client === clientLink.dataset.client ? "" : clientLink.dataset.client;
       writeUrl(); syncForm(form); render();
     }
+    const expand = e.target.closest("[data-expand]");
+    if (expand) { app.expanded.add(expand.dataset.expand); render(); }
+    const collapse = e.target.closest("[data-collapse]");
+    if (collapse) {
+      app.expanded.delete(collapse.dataset.collapse);
+      render();
+      document.getElementById(collapse.dataset.collapse)?.scrollIntoView({ block: "start" });
+    }
     const jump = e.target.closest("[data-jump]");
     if (jump && app.group !== "urgency") {
       // tiles always point at urgency sections, so switch back to that view first
@@ -381,13 +451,17 @@ async function main() {
   app.people = Object.fromEntries(directory.people.map((p) => [p.initials, p]));
   app.clients = directory.clients.map((c) => c.name);
 
-  app.items = work.items.map((it) => {
+  app.items = pickDataState(work.items).map((it) => {
     const item = { ...it, daysLeft: daysBetween(work.today, it.due) };
     item.bucket = bucketOf(item);
     item.searchText = [it.id, it.title, it.client, it.brand, it.type, ...it.owners.map((o) => app.people[o]?.name ?? o)]
       .join(" ")
       .toLowerCase();
     return item;
+  });
+
+  document.querySelectorAll("#data-switch [data-state]").forEach((a) => {
+    if (a.dataset.state === app.dataState) a.setAttribute("aria-current", "true");
   });
 
   const open = app.items.filter((i) => i.status !== "done").length;
@@ -400,7 +474,7 @@ async function main() {
   const form = document.getElementById("filters");
   fillSelect(form, "client", app.clients.map((c) => [c, c]));
   fillSelect(form, "owner", directory.people.map((p) => [p.initials, `${p.name} (${p.initials})`]));
-  fillSelect(form, "type", [...new Set(app.items.map((i) => i.type))].sort().map((t) => [t, t]));
+  fillSelect(form, "type", [...new Set(work.items.map((i) => i.type))].sort().map((t) => [t, t]));
 
   readUrl();
   syncForm(form);
