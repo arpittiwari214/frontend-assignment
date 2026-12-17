@@ -161,3 +161,11 @@ h1 {
   text-align: right;
 }
 .due.is-overdue { color: var(--overdue); }
+
+/* Buckets */
+.bucket { margin-bottom: 28px; }
+.bucket h2 {
+  margin: 0 0 6px;
+  font: 400 22px/1.2 var(--serif);
+}
+.bucket h2 .count { font: 12px var(--mono); color: var(--muted); }
