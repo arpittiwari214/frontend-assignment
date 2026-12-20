@@ -194,7 +194,7 @@ function renderRow(item) {
           <span>${escapeHtml(item.brand)}</span>
           <span>${escapeHtml(item.type)}</span>
           <span class="id">${escapeHtml(item.id)}</span>
-          ${item.twins.length ? `<span class="twin" title="Same title, client and roughly the same due date as ${escapeHtml(item.twins.join(", "))}. Check it isn't logged twice.">Possible duplicate of ${escapeHtml(item.twins.join(", "))}</span>` : ""}
+          ${item.twins.length ? `<span class="twin" title="Same title, client and roughly the same due date as ${escapeHtml(item.twins.join(", "))}. Check it isn't logged twice.">⧉ Possible duplicate of ${escapeHtml(item.twins.join(", "))}</span>` : ""}
         </p>
       </div>
       <div class="row-status"><span class="status ${item.status}">${STATUS_LABELS[item.status]}</span></div>
