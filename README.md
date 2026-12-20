@@ -2,8 +2,8 @@
 
 A redesign of the **All work** screen of a production studio's work tracker.
 
-- **Live:** LIVE_LINK_HERE
-- **States:** [normal](LIVE_LINK_HERE) · [empty](LIVE_LINK_HERE?data=empty) · [overloaded, 5×](LIVE_LINK_HERE?data=overloaded) (also switchable at the bottom of the page)
+- **Live:** https://frontend-assignment-ten-pied.vercel.app
+- **States:** [normal](https://frontend-assignment-ten-pied.vercel.app) · [empty](https://frontend-assignment-ten-pied.vercel.app/?data=empty) · [overloaded, 5×](https://frontend-assignment-ten-pied.vercel.app/?data=overloaded) (also switchable at the bottom of the page)
 
 ![Before: one flat list of 50 rows, all with the same weight](docs/starting-screen.png)
 
@@ -48,7 +48,11 @@ Each one is answered by a tile at the top of the page (count + worst item / owne
 Works on laptop and phone. On a phone the sidebar becomes a menu, the tiles stack, extra filters fold behind a button and rows become cards. Light and dark themes follow the system, and the toggle remembers your choice.
 
 ## How I used AI
-REPLACE WITH YOUR OWN WORDS. Be specific and honest, for example: which parts you asked an AI assistant (Claude) to design or write, what you reviewed, tested or changed yourself, and what you'd do differently.
+I used Claude (Anthropic's AI assistant) as my main build tool, and I'm being upfront about that. I gave it the brief, and it analysed the data, proposed the 3 questions and the urgency-first layout, and wrote the HTML/CSS/JS in stages, testing each step with screenshots and automated browser checks.
+
+My part: I reviewed the reasoning behind each design decision, tested the result on my phone and laptop in both themes, and handled the repo and deployment myself (forking, pushing from my machine, and fixing a GitHub authentication issue along the way) before deploying to Vercel.
+
+What I took from it: designing around the 3 questions first, then building, made every later choice easier to justify. Next time I'd sketch the first layout myself before using AI to build and check it.
 
 ## Run it
 
